@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Loves me, loves me not</title>
+<meta name="theme-color" content="#0a0f2e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--u:3px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#0a0f2e;color:#f5f1ff;font:16px/1.3 "Pixelify Sans",ui-monospace,monospace;overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#fit{position:fixed;top:env(safe-area-inset-top);right:env(safe-area-inset-right);bottom:env(safe-area-inset-bottom);left:env(safe-area-inset-left);display:grid;place-items:center}
+#stage{position:relative;width:360px;height:660px}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:manipulation;cursor:pointer;outline:none}
+canvas:focus-visible{outline:3px solid #fff3c4;outline-offset:-3px}
+#top{position:absolute;top:calc(var(--u)*7);left:0;right:0;text-align:center;pointer-events:none}
+#title{margin:0;font-weight:700;font-size:calc(var(--u)*12.5);line-height:1;letter-spacing:.02em;text-shadow:var(--u) var(--u) 0 #10164a,calc(var(--u)*2) calc(var(--u)*2) 0 #06092099}
+#title.ask{color:#fff3c4}#title.me{color:#ffb3d6}#title.not{color:#b9c6ff}
+#sub{margin:calc(var(--u)*3) 0 0;font-weight:500;font-size:calc(var(--u)*5.5);color:#e4e8ff;text-shadow:calc(var(--u)*.7) calc(var(--u)*.7) 0 #10164a;transition:opacity .6s}
+#sub.off{opacity:0}
+.pop{animation:pop .32s steps(4)}
+@keyframes pop{0%{transform:scale(.8)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+#reveal{position:absolute;left:calc(var(--u)*9);right:calc(var(--u)*9);bottom:calc(var(--u)*8);padding:calc(var(--u)*5) calc(var(--u)*4) calc(var(--u)*5);text-align:center;background:#0c113acc;border:var(--u) solid #ffb3d6;box-shadow:0 0 0 var(--u) #10164a,calc(var(--u)*2) calc(var(--u)*2) 0 var(--u) #06092099;opacity:0;transform:translateY(calc(var(--u)*6));pointer-events:none;transition:opacity .8s,transform .8s steps(6)}
+#reveal.on{opacity:1;transform:none;pointer-events:auto}
+#reveal h2{margin:0;font-weight:700;font-size:calc(var(--u)*14);line-height:1;color:#ffb3d6;text-shadow:var(--u) var(--u) 0 #10164a}
+#reveal p{margin:calc(var(--u)*2) 0 calc(var(--u)*5);font-weight:500;font-size:calc(var(--u)*7.5);line-height:1.1}
+button{font:inherit;font-weight:700;font-size:max(16px,calc(var(--u)*5.5));min-height:44px;padding:calc(var(--u)*2) calc(var(--u)*5);color:#1a1240;background:#fff3c4;border:0;border-radius:0;box-shadow:0 calc(var(--u)*1.2) 0 #c9a96a;cursor:pointer}
+button:active{transform:translateY(var(--u));box-shadow:none}
+button:focus-visible{outline:3px solid #ffb3d6;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.pop{animation:none}#reveal{transition:opacity .3s}}
+</style>
+</head>
+<body>
+<main id="fit">
+ <div id="stage">
+  <canvas id="c" width="120" height="220" tabindex="0" role="button" aria-label="A pixel daisy. Tap to pluck a petal."></canvas>
+  <div id="top" aria-live="polite">
+   <h1 id="title" class="ask">loves me?</h1>
+   <p id="sub">tap the daisy, Vale</p>
+  </div>
+  <div id="reveal" aria-hidden="true">
+   <h2>Vale,</h2>
+   <p>you are so loved</p>
+   <button id="again" type="button" tabindex="-1">pick another daisy</button>
+  </div>
+ </div>
+</main>
+<script>
+{
+const cv=document.getElementById('c'),x=cv.getContext('2d'),fit=document.getElementById('fit'),stage=document.getElementById('stage');
+const title=document.getElementById('title'),sub=document.getElementById('sub'),reveal=document.getElementById('reveal'),again=document.getElementById('again');
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const W=120,N=11,TAU=Math.PI*2;
+let H=220,cx=60,cy=92,gy=184;
+const bg=document.createElement('canvas'),bx=bg.getContext('2d');
+const B=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+const SKY=['#0a0f2e','#101a52','#1a2a7c','#2a3ca0','#4650bc','#6a5fc8'];
+const PET=['#c3c9e6','#f8f6ef','#ffffff','#dfe0ec'];
+const LEAF=['#2c8538','#4bb04f','#2a7333','#3f9c46'];
+const HEART=['.XX.XX.','XXXXXXX','XXXXXXX','.XXXXX.','..XXX..','...X...'];
+let stars=[],blades=[],petals=[],falling=[],hearts=[],sparks=[],shoot=null;
+let state='grow',plucks=0,endAt=0,nextHeart=0,nextShoot=0;
+
+function rng(s){return()=>(s=(s*16807)%2147483647)/2147483647}
+function px(c,X,Y,col){c.fillStyle=col;c.fillRect(X|0,Y|0,1,1)}
+
+function shape(c,ox,oy,a,len,wid,st,pal){
+ ox=Math.round(ox);oy=Math.round(oy);
+ const ca=Math.cos(a),sa=Math.sin(a),R=Math.ceil(Math.abs(st)+len)+1;
+ for(let j=-R;j<=R;j++)for(let i=-R;i<=R;i++){
+  const u=i*ca+j*sa-st;if(u<0||u>len)continue;
+  const v=-i*sa+j*ca,q=u/len,hw=wid/2*Math.sqrt(Math.sin(Math.PI*Math.pow(q,1.3)));
+  if(Math.abs(v)>hw)continue;
+  const e=Math.abs(v)/hw;
+  let col=pal[1];
+  if(e>.72||q>.94)col=pal[0];
+  else if(q<.22)col=pal[3];
+  else if(Math.abs(v)<.6&&q<.8)col=pal[2];
+  px(c,ox+i,oy+j,col);
+ }
+}
+
+function heart(X,Y,col,alpha){
+ x.globalAlpha=alpha;
+ for(let r=0;r<6;r++)for(let k=0;k<7;k++)if(HEART[r][k]==='X')px(x,X+k,Y+r,(r===1&&k===1)?'#ffe3f0':col);
+ x.globalAlpha=1;
+}
+
+function build(){
+ bg.width=W;bg.height=H;
+ const hz=gy-4;
+ for(let y=0;y<hz;y++)for(let i=0;i<W;i++){
+  const t=y/hz*(SKY.length-1),k=Math.min(SKY.length-2,t|0),f=t-k;
+  px(bx,i,y,f>B[(y%4)*4+i%4]/16?SKY[k+1]:SKY[k]);
+ }
+ const mx=W-22,my=Math.round(H*.19),mr=8;
+ for(let j=-16;j<=16;j++)for(let i=-16;i<=16;i++){
+  const d=Math.hypot(i,j);
+  if(d>mr&&d<mr+7&&B[((my+j)&3)*4+((mx+i)&3)]/16<(1-(d-mr)/7)*.55)px(bx,mx+i,my+j,'#8a8fe0');
+  if(d<=mr){
+   let col='#f4efcf';
+   if(i+j>mr*.5)col='#d9d1a4';
+   if(Math.hypot(i+3,j+2)<1.8||Math.hypot(i-2,j-3)<1.4||Math.hypot(i-3,j+3)<1.1)col='#e0d8af';
+   if(i+j<-mr*.9)col='#fffbe6';
+   px(bx,mx+i,my+j,col);
+  }
+ }
+ for(let i=0;i<W;i++){
+  const a=gy-15+Math.round(5*Math.sin(i*.05+1)+3*Math.sin(i*.13));
+  for(let y=a;y<gy;y++)px(bx,i,y,y===a?'#2a3384':'#1d2668');
+  const b=gy-7+Math.round(3*Math.sin(i*.08+2)+2*Math.sin(i*.21));
+  for(let y=b;y<gy;y++)px(bx,i,y,'#151b52');
+ }
+ for(let y=gy;y<H;y++)for(let i=0;i<W;i++){
+  const t=(y-gy)/(H-gy),th=B[(y%4)*4+i%4]/16;
+  px(bx,i,y,t<.12?'#3f9444':t<.55?(t*1.4>th?'#2a6f37':'#2f7a3c'):(t>th+.35?'#173f23':'#1f572c'));
+ }
+ for(let y=cy+5;y<=gy+3;y++){
+  const sx=cx+Math.round(1.5*Math.sin((y-cy)/22));
+  px(bx,sx,y,'#46a64c');px(bx,sx+1,y,'#2b7334');
+ }
+ const l1=cy+Math.round((gy-cy)*.5),l2=cy+Math.round((gy-cy)*.7);
+ shape(bx,cx+Math.round(1.5*Math.sin((l1-cy)/22)),l1,Math.PI+.6,14,6,0,LEAF);
+ shape(bx,cx+1+Math.round(1.5*Math.sin((l2-cy)/22)),l2,-.55,13,6,0,LEAF);
+ const r=rng(7);
+ stars=[];
+ for(let n=0;n<60;n++){
+  const sx=Math.floor(r()*W),sy=2+Math.floor(r()*(gy-30));
+  if(Math.hypot(sx-mx,sy-my)<mr+5){continue}
+  stars.push({x:sx,y:sy,p:r()*TAU,s:.6+r()*1.8,big:r()<.15});
+ }
+ blades=[];
+ for(let i=0;i<W;i++){const q=r();blades.push({h:2+Math.floor(r()*6),c:q<.3?'#7fd46a':q<.75?'#4fae4a':'#3a9440',p:r()*TAU})}
+}
+
+function makePetals(){
+ const r=Math.random,t0=performance.now()/1000+.25;petals=[];
+ for(let i=0;i<N;i++)petals.push({a:-Math.PI/2+i*TAU/N+(r()-.5)*.12,len:23+r()*4,wid:9+r()*1.5,g:calm?1:0,d:t0+i*.06,gone:false});
+}
+
+function layout(){
+ const vw=fit.clientWidth,vh=fit.clientHeight;if(!vw||!vh)return;
+ H=Math.round(Math.min(250,Math.max(180,W*vh/vw)));
+ const S=Math.min(vw/W,vh/H);
+ cv.width=W;cv.height=H;
+ stage.style.width=W*S+'px';stage.style.height=H*S+'px';
+ stage.style.setProperty('--u',S+'px');
+ gy=H-38;cx=60;cy=Math.round(H*.43);
+ build();
+}
+
+function setTitle(t,cls){
+ title.textContent=t;title.className=cls;
+ if(!calm){void title.offsetWidth;title.classList.add('pop')}
+}
+
+function pluck(tx,ty){
+ if(state!=='play')return;
+ const live=petals.filter(p=>!p.gone);if(!live.length)return;
+ let p=live[0];
+ if(tx!=null){
+  const a=Math.atan2(ty-cy,tx-cx);let best=9;
+  for(const q of live){const d=Math.abs(((a-q.a)%TAU+TAU*1.5)%TAU-Math.PI);if(d<best){best=d;p=q}}
+ }
+ p.gone=true;plucks++;
+ const m=8+p.len/2;
+ const fx=cx+Math.cos(p.a)*m,fy=cy+Math.sin(p.a)*m;
+ falling.push({x:fx,y:fy,a:p.a,len:p.len*.9,wid:p.wid*.9,vx:Math.cos(p.a)*.35+(Math.random()-.5)*.2,vy:-.25,spin:(Math.random()-.5)*.06,seed:Math.random()*TAU,done:calm,oy:4+Math.random()*12});
+ if(calm){const f=falling[falling.length-1];f.y=gy+f.oy;f.a=(Math.random()-.5)*.8}
+ for(let k=0;k<4;k++)sparks.push({x:fx+(Math.random()-.5)*8,y:fy+(Math.random()-.5)*8,life:1});
+ sub.classList.add('off');
+ if(plucks===N){
+  setTitle('loves me!','me');state='end';
+  setTimeout(()=>{reveal.classList.add('on');reveal.setAttribute('aria-hidden','false');again.tabIndex=0},calm?300:1100);
+  endAt=performance.now()/1000;
+ }else setTitle(plucks%2?'loves me':'loves me not',plucks%2?'me':'not');
+}
+
+function replay(){
+ reveal.classList.remove('on');reveal.setAttribute('aria-hidden','true');again.tabIndex=-1;
+ falling=[];hearts=[];plucks=0;makePetals();state='grow';
+ setTitle('loves me?','ask');sub.classList.remove('off');
+ cv.focus({preventScroll:true});
+}
+
+let last=performance.now();
+function loop(now){
+ const dt=Math.min(3,(now-last)/16.67),t=now/1000;last=now;
+ x.drawImage(bg,0,0);
+ for(const s of stars){
+  const b=calm?.8:.5+.5*Math.sin(t*s.s+s.p);
+  if(b>.3)px(x,s.x,s.y,b>.82?'#ffffff':'#aab4f0');
+  if(s.big&&b>.75){px(x,s.x-1,s.y,'#6f7bd0');px(x,s.x+1,s.y,'#6f7bd0');px(x,s.x,s.y-1,'#6f7bd0');px(x,s.x,s.y+1,'#6f7bd0')}
+ }
+ if(state==='end'&&!calm&&t>nextShoot){shoot={x:W+4,y:6+Math.random()*30,life:1};nextShoot=t+4+Math.random()*3}
+ if(shoot){
+  shoot.x-=1.8*dt;shoot.y+=.7*dt;
+  for(let k=0;k<7;k++)px(x,shoot.x+k*1.8,shoot.y-k*.7,k?(k<3?'#dfe4ff':'#7f8ad8'):'#ffffff');
+  if(shoot.x<-15)shoot=null;
+ }
+ for(let i=0;i<W;i++){
+  const b=blades[i];if(!b)continue;
+  const sw=calm?0:(Math.sin(t*1.4+b.p+i*.12)>.6?1:0);
+  for(let y=gy-b.h+1;y<=gy;y++)px(x,i,y,b.c);
+  px(x,i+sw,gy-b.h,b.c==='#7fd46a'?'#b4ec95':'#6cc75c');
+ }
+ for(const f of falling){
+  if(!f.done){
+   f.vy=Math.min(.45,f.vy+.018*dt);
+   f.x+=(f.vx+Math.sin(t*2.2+f.seed)*.28)*dt;f.vx*=Math.pow(.97,dt);
+   f.y+=f.vy*dt;f.a+=f.spin*dt;
+   if(f.y>=gy+f.oy){f.done=true;f.a=Math.atan2(Math.sin(f.a)*.35,Math.cos(f.a))}
+  }
+  shape(x,f.x,f.done?gy+f.oy:f.y,f.a,f.len,f.wid,-f.len/2,PET);
+ }
+ let grown=true;
+ for(const p of petals){
+  if(p.gone)continue;
+  if(p.g<1){p.g=Math.min(1,p.g+(t>p.d?.045*dt:0));grown=grown&&p.g>=1}
+  const g=p.g,e=g<1?1+2.7*Math.pow(g-1,3)+1.7*Math.pow(g-1,2):1;
+  if(g>0)shape(x,cx,cy,p.a,Math.max(1,p.len*e),p.wid*Math.min(1,e),5,PET);
+ }
+ if(state==='grow'&&grown){state='play'}
+ const rr=7.5;
+ for(let j=-8;j<=8;j++)for(let i=-8;i<=8;i++){
+  const d=Math.hypot(i,j);if(d>rr)continue;
+  let col='#f2a63a';
+  if(d>rr-1.2)col='#c26a1c';
+  else if(i+j<-rr*.55)col='#ffd27a';
+  else if(((i+16)*3+(j+16)*5)%7===0)col='#cf7d20';
+  px(x,cx+i,cy+j,col);
+ }
+ if(state==='end'&&t>nextHeart&&t-endAt>.4){
+  hearts.push({x0:cx-3+(Math.random()-.5)*30,y:cy-4,p:Math.random()*TAU,life:1,col:Math.random()<.5?'#ff7fb5':'#ff9fc8'});
+  nextHeart=t+(calm?1.4:.45);
+ }
+ for(const h of hearts){
+  h.y-=(calm?.12:.28)*dt;h.life-=dt/(calm?500:300);
+  heart(Math.round(h.x0+(calm?0:Math.sin(t*1.6+h.p)*3)),Math.round(h.y),h.col,Math.max(0,Math.min(1,h.life*2.5)));
+ }
+ hearts=hearts.filter(h=>h.life>0&&h.y>-8);
+ for(const s of sparks){
+  s.life-=dt*.04;
+  const c=s.life>.5?'#fff3c4':'#ffb3d6';
+  px(x,s.x,s.y,c);if(s.life>.4){px(x,s.x-1,s.y,c);px(x,s.x+1,s.y,c);px(x,s.x,s.y-1,c);px(x,s.x,s.y+1,c)}
+ }
+ sparks=sparks.filter(s=>s.life>0);
+ requestAnimationFrame(loop);
+}
+
+cv.addEventListener('pointerdown',e=>{
+ const r=cv.getBoundingClientRect();
+ pluck((e.clientX-r.left)/r.width*W,(e.clientY-r.top)/r.height*H);
+});
+cv.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pluck(null,null)}});
+again.addEventListener('click',replay);
+const ro=new ResizeObserver(layout);ro.observe(fit);
+layout();makePetals();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
